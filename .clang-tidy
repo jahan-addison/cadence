@@ -6,6 +6,13 @@ Checks: >
   portability-*,
   -bugprone-easily-swappable-parameters,
   -portability-avoid-pragma-once
-WarningsAsErrors: ''
-HeaderFilterRegex: '^(?!.*(\.cache/CPM|/build/)).*$'
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*'
+ExcludeHeaderFilterRegex: '(\.cache/CPM|/build/|/_deps/|/cpm_modules/)'
 FormatStyle: file
+CheckOptions:
+  # the value() of an optional is a checked access that throws
+  # bad_optional_access, so only a dereference is unchecked
+  bugprone-unchecked-optional-access.IgnoreValueCalls: true
+  # the shift amount of a flag, `1U << 3`, is a positive literal
+  bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true

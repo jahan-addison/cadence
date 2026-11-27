@@ -91,11 +91,11 @@ The CMakeLists.txt includes MSVC-specific flags (`/W4 /WX`).
 
 The build system supports multiple sanitizers via `-DUSE_SANITIZER`. These are runtime instrumentation tools that detect bugs during program execution.
 
-- **AddressSanitizer**: Detects memory errors like use-after-free, buffer overflows, and stack corruption
-- **UndefinedBehaviorSanitizer**: Catches undefined behavior such as integer overflow, null pointer dereferences, and misaligned memory access
-- **MemorySanitizer**: Detects uninitialized memory reads (requires special libc build)
-- **ThreadSanitizer**: Detects data races in multithreaded code
-- **LeakSanitizer**: Detects memory leaks
+* **AddressSanitizer**: Detects memory errors like use-after-free, buffer overflows, and stack corruption
+* **UndefinedBehaviorSanitizer**: Catches undefined behavior such as integer overflow, null pointer dereferences, and misaligned memory access
+* **MemorySanitizer**: Detects uninitialized memory reads (requires special libc build)
+* **ThreadSanitizer**: Detects data races in multithreaded code
+* **LeakSanitizer**: Detects memory leaks
 
 Sanitizers impose runtime overhead but catch bugs that static analysis tools miss. I personally **do not** recommend developing in C++ without at least `Address;Undefined`.
 
@@ -103,10 +103,10 @@ Sanitizers impose runtime overhead but catch bugs that static analysis tools mis
 
 The `.pre-commit-config.yaml` defines git hooks that run automatically before commits:
 
-- **conventional-pre-commit**: Enforces conventional commit message format
-- **clang-format**: Formats code automatically
-- **clang-tidy**: Runs static analysis
-- **cppcheck**: Performs additional static checks
+* **conventional-pre-commit**: Enforces conventional commit message format
+* **clang-format**: Formats code automatically
+* **clang-tidy**: Runs static analysis, where a warning fails the commit
+* **cppcheck**: Performs additional static checks
 
 Install pre-commit hooks:
 
@@ -126,11 +126,13 @@ Run valgrind on the test suite:
 valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 ./build/test_suite
 ```
 
-Valgrind is particularly useful on Linux platforms where it has mature support. The CI pipeline runs valgrind automatically on x86_64 Linux builds.
+Valgrind is particularly useful on Linux platforms where it has mature support. The CI pipeline runs valgrind automatically on the `g++` Linux builds, on x86_64 and ARM64.
 
 ### clang-tidy
 
-A static analysis tool that performs linting and suggests modernization improvements. It checks for common programming errors, style violations, and provides automated fixes. Configuration is in `.clang-tidy`, which scopes checks to `clang-diagnostic-*`, `clang-analyzer-*`, `bugprone-*`, `performance-*`, and `portability-*`, and restricts `HeaderFilterRegex` so third-party CPM dependencies aren't reported on.
+A static analysis tool that performs linting and suggests modernization improvements. It checks for common programming errors, style violations, and provides automated fixes. Configuration is in `.clang-tidy`, which scopes checks to `clang-diagnostic-*`, `clang-analyzer-*`, `bugprone-*`, `performance-*`, and `portability-*`, and treats every warning as an error. `HeaderFilterRegex` is `.*`, so the warnings of your own headers are reported, and `ExcludeHeaderFilterRegex` leaves out the CPM dependencies in `.cache/CPM`, `build/_deps`, and `cpm_modules`.
+
+**Note**: The regex of both header filters is LLVM's, which has no lookahead, so a pattern like `^(?!.*/build/).*$` matches nothing and silently reports no header at all. Put the directories to leave out in `ExcludeHeaderFilterRegex` instead.
 
 Run the full project through `clang-tidy` with:
 
@@ -138,13 +140,13 @@ Run the full project through `clang-tidy` with:
 cmake --build build --target tidy
 ```
 
-This target runs `run-clang-tidy` in parallel across all cores and treats warnings as errors, so it fails the build the same way a broken compile would. It also de-duplicates `compile_commands.json` first via `cmake/dedup_compile_commands.cmake` -- any source compiled into more than one target (a library and its test binary) would otherwise get linted once per target, doubling the runtime cost. Which files get linted is controlled by `CLANG_TIDY_IGNORE_REGEX`, a cache variable you can override per project (`test/` and CPM's cache are excluded by default).
+This target runs `run-clang-tidy` in parallel across all cores and treats warnings as errors, so it fails the build the same way a broken compile would. It also de-duplicates `compile_commands.json` first via `cmake/dedup_compile_commands.cmake`, since any source compiled into more than one target, such as a library and its test binary, would otherwise be linted once per target, doubling the runtime cost. Which files get linted is controlled by `CLANG_TIDY_IGNORE_REGEX`, a cache variable you can override per project (`test/` and CPM's cache are excluded by default).
 
-The pre-commit hook (`.pre-commit-config.yaml`) still runs `clang-tidy` per-file on your staged changes, which is faster for a single commit; the CMake target is for linting everything, e.g. in CI.
+The pre-commit hook (`.pre-commit-config.yaml`) runs `clang-tidy` on each staged file, with the same `.clang-tidy`, so a warning in a commit fails it. The CMake target is for linting everything at once.
 
 ### clang-format
 
-An automated code formatter that enforces consistent style. Configuration is in `.clang-format` (create as needed). The pre-commit hook applies formatting automatically before commits.
+An automated code formatter that enforces consistent style. Configuration is in `.clang-format`, and the pre-commit hook applies formatting automatically before commits.
 
 Run manually:
 
@@ -172,9 +174,9 @@ IWYU integrates directly into the build process and reports warnings during comp
 
 The project uses `cmake-scripts` from StableCoder which provides additional CMake functionality:
 
-- **Sanitizer support**: Easy sanitizer integration via `sanitizers.cmake`
-- **Code coverage**: Generate coverage reports with LLVM or GCC
-- **Compiler options**: Consolidated compiler warning flags
+* **Sanitizer support**: Easy sanitizer integration via `sanitizers.cmake`
+* **Code coverage**: Generate coverage reports with LLVM or GCC
+* **Compiler options**: Consolidated compiler warning flags
 
 These are automatically fetched via CPM (CMake Package Manager) during configuration.
 
@@ -182,10 +184,12 @@ These are automatically fetched via CPM (CMake Package Manager) during configura
 
 Dependencies are managed via CPM and fetched automatically:
 
-- `doctest` - Fast, header-only testing framework
-- `fmt` - Fast, type-safe formatting library
-- `matchit` - Pattern matching for C++
-- `cmake-scripts` - Additional CMake utilities
+* `doctest` - Fast, header-only testing framework
+* `fmt` - Fast, type-safe formatting library
+* `matchit` - Pattern matching for C++
+* `cmake-scripts` - Additional CMake utilities
+
+My header-only JSON library, `easyjson`, is commented out in `CMakeLists.txt`, ready to uncomment.
 
 To add dependencies, edit `CMakeLists.txt` and use `cpmaddpackage`.
 
@@ -197,15 +201,18 @@ cadence/
 │   ├── hello.cc
 │   ├── hello.h
 │   └── main.cc
-├── test/               Test files
+├── test/             Test files
 │   ├── hello.cc
 │   └── main.cc
-├── cmake/              CMake modules
+├── cmake/            CMake modules
 │   ├── CPM.cmake
+│   ├── dedup_compile_commands.cmake
 │   └── doctest.cmake
-├── CMakeLists.txt      Build configuration
+├── CMakeLists.txt    Build configuration
+├── .clang-format
+├── .clang-tidy
 ├── .pre-commit-config.yaml
-└── cppcheck.suppress   Cppcheck suppressions
+└── cppcheck.suppress Cppcheck suppressions
 ```
 
 ## Extras
