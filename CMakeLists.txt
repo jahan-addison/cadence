@@ -16,6 +16,7 @@ project(
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
@@ -24,7 +25,33 @@ include(GNUInstallDirs)
 include(CMakeDependentOption)
 include(cmake/CPM.cmake)
 
-include(GNUInstallDirs)
+# ##############################################################################
+# HEADER-ONLY LIBRARY
+# ##############################################################################
+
+# Uncomment to make a header-only library, in place of the executable:
+
+# set(${PROJECT_NAME}_HEADER_ONLY ON)
+
+if(${PROJECT_NAME}_HEADER_ONLY)
+  # Add the dependencies of the library here, and link them below.
+
+  add_library(${PROJECT_NAME} INTERFACE)
+  add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
+
+  target_include_directories(
+    ${PROJECT_NAME} INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+
+  target_compile_features(${PROJECT_NAME} INTERFACE cxx_std_20)
+
+  # target_link_libraries(${PROJECT_NAME} INTERFACE fmt::fmt)
+
+  # The examples, tests, warnings, and tooling below are only for development. A
+  # project that adds the library with CPM or add_subdirectory stops here.
+  if(NOT CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    return()
+  endif()
+endif()
 
 # ##############################################################################
 # DEPENDENCIES
@@ -101,11 +128,17 @@ endif()
 # clang-tidy (cmake --build build --target tidy)
 # ##############################################################################
 
-# Files matching this regex are skipped by the `tidy` target below. Edit it to
-# fit your own project layout and generated files.
-set(CLANG_TIDY_IGNORE_REGEX
-    "^(?!.*/(test|\\.cache)/).*\\.cc$"
-    CACHE STRING "run-clang-tidy file filter regex")
+# The `tidy` target runs on the sources that match this regex. Edit it to fit
+# your project layout and generated files.
+if(NOT DEFINED CLANG_TIDY_REGEX)
+  if(${PROJECT_NAME}_HEADER_ONLY)
+    # The headers are checked through the examples and tests.
+    set(CLANG_TIDY_REGEX
+        "^${CMAKE_CURRENT_SOURCE_DIR}/(examples|test)/.*\\.cc$")
+  else()
+    set(CLANG_TIDY_REGEX "^(?!.*/(test|\\.cache)/).*\\.cc$")
+  endif()
+endif()
 
 find_program(CLANG_TIDY_EXECUTABLE clang-tidy)
 find_program(RUN_CLANG_TIDY_EXECUTABLE NAMES run-clang-tidy run-clang-tidy.py)
@@ -122,13 +155,34 @@ if(CLANG_TIDY_EXECUTABLE AND RUN_CLANG_TIDY_EXECUTABLE)
       -DOUTPUT_COMPILE_COMMANDS=${TIDY_COMPILE_COMMANDS_DIR}/compile_commands.json
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dedup_compile_commands.cmake
     COMMAND ${RUN_CLANG_TIDY_EXECUTABLE} -p ${TIDY_COMPILE_COMMANDS_DIR} -j
-            ${NPROC} -warnings-as-errors=* "${CLANG_TIDY_IGNORE_REGEX}"
+            ${NPROC} -warnings-as-errors=* "${CLANG_TIDY_REGEX}"
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Running clang-tidy over ${PROJECT_NAME}/ sources"
     VERBATIM)
 else()
   message(
     STATUS "clang-tidy or run-clang-tidy not found: `tidy` target unavailable.")
+endif()
+
+# ##############################################################################
+# Single header (cmake --build build --target single_header)
+# ##############################################################################
+
+if(${PROJECT_NAME}_HEADER_ONLY)
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_FOUND)
+    add_custom_target(
+      single_header
+      COMMAND ${CMAKE_COMMAND} -E make_directory single_include/${PROJECT_NAME}
+      COMMAND
+        ${Python3_EXECUTABLE} scripts/amalgamate/amalgamate.py -c
+        scripts/amalgamate/config.json -s . -p scripts/amalgamate/prologue.h
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+      COMMENT "Generating the single header of ${PROJECT_NAME}"
+      VERBATIM)
+  else()
+    message(STATUS "Python 3 not found: `single_header` target unavailable.")
+  endif()
 endif()
 
 # ##############################################################################
@@ -142,15 +196,30 @@ file(GLOB_RECURSE sources CONFIGURE_DEPENDS
 file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/test/*.cc")
 
-add_executable(${PROJECT_NAME} ${sources} ${headers})
+if(${PROJECT_NAME}_HEADER_ONLY)
+  # Each source in examples/ is an executable.
+  file(GLOB example_sources CONFIGURE_DEPENDS
+       "${CMAKE_CURRENT_SOURCE_DIR}/examples/*.cc")
 
-target_include_directories(
-  ${PROJECT_NAME}
-  PUBLIC $<BUILD_INTERFACE:${${PROJECT_NAME}_SOURCE_DIR}>
-         $<INSTALL_INTERFACE:${PROJECT_NAME}-${PROJECT_VERSION}>)
+  foreach(example_source ${example_sources})
+    get_filename_component(example_name ${example_source} NAME_WE)
+    add_executable(example_${example_name} ${example_source})
+    target_link_libraries(example_${example_name}
+                          PRIVATE ${PROJECT_NAME}::${PROJECT_NAME})
+    set_target_properties(
+      example_${example_name}
+      PROPERTIES OUTPUT_NAME ${example_name} RUNTIME_OUTPUT_DIRECTORY
+                                             ${CMAKE_BINARY_DIR}/examples)
+  endforeach()
+else()
+  add_executable(${PROJECT_NAME} ${sources} ${headers})
 
-target_include_directories(${PROJECT_NAME} PUBLIC fmt::fmt matchit)
+  target_include_directories(
+    ${PROJECT_NAME}
+    PUBLIC $<BUILD_INTERFACE:${${PROJECT_NAME}_SOURCE_DIR}>
+           $<INSTALL_INTERFACE:${PROJECT_NAME}-${PROJECT_VERSION}>)
 
-target_link_libraries(${PROJECT_NAME} PUBLIC fmt::fmt matchit)
+  target_link_libraries(${PROJECT_NAME} PUBLIC fmt::fmt matchit)
+endif()
 
 include(cmake/doctest.cmake)

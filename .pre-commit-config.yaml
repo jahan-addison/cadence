@@ -9,9 +9,23 @@ repos:
     rev: v1.3.5
     hooks:
       - id: clang-format
+        exclude: ^(single_include|scripts)/
         args: [--style=file]
       - id: clang-tidy
+        exclude: ^(single_include|scripts)/
         args: [-p=./build]
       - id: cppcheck
+        exclude: ^(single_include|scripts)/
       # example: https://github.com/ScintillaOrg/lexilla/blob/master/cppcheck.suppress
         args: [--enable=all, --inline-suppr, --error-exitcode=1, --language=c++, -I., --suppressions-list=./cppcheck.suppress]
+
+  # Uncomment for a header-only library, to update the single header:
+
+  # - repo: local
+  #   hooks:
+  #     - id: single-header
+  #       name: single header
+  #       language: system
+  #       entry: cmake --build build --target single_header
+  #       files: ^(cadence/.*\.h|scripts/amalgamate/.*)$
+  #       pass_filenames: false

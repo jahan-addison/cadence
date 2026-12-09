@@ -85,6 +85,41 @@ pacman -S mingw-w64-x86_64-cppcheck mingw-w64-x86_64-clang-tools-extra
 
 The CMakeLists.txt includes MSVC-specific flags (`/W4 /WX`).
 
+## Header-only Libraries
+
+To make a header-only library, uncomment this line in `CMakeLists.txt`:
+
+```cmake
+set(${PROJECT_NAME}_HEADER_ONLY ON)
+```
+
+The executable becomes a library, and each source in `examples/` is built as an example. Write your library in the headers of `cadence/`, and remove `hello.cc` and `main.cc`.
+
+Then, another project adds the library with CPM, without its tests and tooling:
+
+```cmake
+cpmaddpackage("gh:your-name/cadence@0.0.1")
+target_link_libraries(my_project PRIVATE cadence::cadence)
+```
+
+### Single header
+
+To combine the library into a single header, `single_include/cadence/cadence.h`, run:
+
+```bash
+cmake --build build --target single_header
+```
+
+The header is generated with [amalgamate.py](https://github.com/edlund/amalgamate). In `scripts/amalgamate/`:
+
+* `config.json` - the headers to combine, and the path of the single header
+* `prologue.h` - the comment at the top of the single header, such as your license
+
+Commit the single header, so it's in each tag of your library. To keep it up to date, there are 2 more options to uncomment:
+
+* **Pre-commit hook** - updates the single header when you commit a change to the library, in `.pre-commit-config.yaml`
+* **CI job** - fails when the single header is out of date, in `.github/workflows/ci.yml`
+
 ## Tooling
 
 ### Sanitizers
@@ -140,7 +175,7 @@ Run the full project through `clang-tidy` with:
 cmake --build build --target tidy
 ```
 
-This target runs `run-clang-tidy` in parallel across all cores and treats warnings as errors, so it fails the build the same way a broken compile would. It also de-duplicates `compile_commands.json` first via `cmake/dedup_compile_commands.cmake`, since any source compiled into more than one target, such as a library and its test binary, would otherwise be linted once per target, doubling the runtime cost. Which files get linted is controlled by `CLANG_TIDY_IGNORE_REGEX`, a cache variable you can override per project (`test/` and CPM's cache are excluded by default).
+This target runs `run-clang-tidy` in parallel across all cores and treats warnings as errors, so it fails the build the same way a broken compile would. It also de-duplicates `compile_commands.json` first via `cmake/dedup_compile_commands.cmake`, since any source compiled into more than one target, such as a library and its test binary, would otherwise be linted once per target, doubling the runtime cost. Which files get linted is controlled by `CLANG_TIDY_REGEX`, which you can override per project (`test/` and CPM's cache are excluded by default). In a header-only library, the headers are linted through `examples/` and `test/`.
 
 The pre-commit hook (`.pre-commit-config.yaml`) runs `clang-tidy` on each staged file, with the same `.clang-tidy`, so a warning in a commit fails it. The CMake target is for linting everything at once.
 
@@ -208,6 +243,8 @@ cadence/
 │   ├── CPM.cmake
 │   ├── dedup_compile_commands.cmake
 │   └── doctest.cmake
+├── scripts/
+│   └── amalgamate/   Single header script
 ├── CMakeLists.txt    Build configuration
 ├── .clang-format
 ├── .clang-tidy

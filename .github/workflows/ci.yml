@@ -12,6 +12,32 @@ on:
       - master
 
 jobs:
+  # Uncomment for a header-only library, to check the single header:
+
+  # single-header:
+  #   name: single header
+  #   runs-on: ubuntu-latest
+
+  #   steps:
+  #     - name: checkout
+  #       uses: actions/checkout@v4
+
+  #     - name: generate
+  #       run: |
+  #         mkdir -p single_include/cadence
+  #         python3 scripts/amalgamate/amalgamate.py -c scripts/amalgamate/config.json \
+  #           -s . -p scripts/amalgamate/prologue.h
+
+  #     - name: up to date
+  #       run: |
+  #         git add -N single_include
+  #         git diff --exit-code single_include
+
+  #     - name: build
+  #       run: |
+  #         echo '#include <cadence/cadence.h>' > single_header.cc
+  #         g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Isingle_include -c single_header.cc
+
   build-linux:
     name: ${{ matrix.platform.name }} / ${{ matrix.compiler }}
     runs-on: ${{ matrix.platform.os }}

@@ -1,0 +1,6 @@
+{
+  "project": "cadence",
+  "target": "single_include/cadence/cadence.h",
+  "sources": ["cadence/hello.h"],
+  "include_paths": ["."]
+}
